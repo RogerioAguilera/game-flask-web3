@@ -133,10 +133,24 @@ def start_game():
     QUESTIONS, GUESSES = load_data()
     for key in ('last_guess_id', 'last_parent_q', 'last_parent_dir', 'result_correct', 'uncertain_root', 'uncertain_answers', 'answer_history', 'unmatched_id'):
         session.pop(key, None)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Categoria inválida.'}), 400
+    category = data.get('category', 'auto')
+    if category not in ('auto', 'character', 'saga'):
+        return jsonify({'error': 'Categoria inválida.'}), 400
+    root = 1
+    if category != 'auto':
+        if not QUESTIONS[1].get('category_split'):
+            return jsonify({'error': 'Esta base ainda não possui categorias configuradas.'}), 400
+        root = QUESTIONS[1]['yes' if category == 'saga' else 'no']
+        if root not in QUESTIONS:
+            return jsonify({'error': 'Categoria sem pergunta inicial.'}), 400
+    session['category'] = category
     session['game_id'] = secrets.token_hex(32)
-    session['current_q'] = 1
+    session['current_q'] = root
     session['steps'] = 0
-    return jsonify({'question': QUESTIONS[1]['question'], 'steps': 0})
+    return jsonify({'question': QUESTIONS[root]['question'], 'steps': 0})
 
 
 def unmatched_result(node_id, steps, can_learn):
@@ -210,6 +224,8 @@ def answer():
     if user_answer not in ('yes', 'no', 'unknown', 'maybe'):
         return jsonify({'error': 'Resposta inválida.'}), 400
 
+    if q.get('category_split') and user_answer in ('yes', 'no'):
+        session['category'] = 'saga' if user_answer == 'yes' else 'character'
     trail = list(session.get('answer_history', []))
     trail.append([current_q, user_answer, 'uncertain_root' in session])
     session['answer_history'] = trail

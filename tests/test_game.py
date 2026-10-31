@@ -235,3 +235,19 @@ def test_repeated_identical_feedback_is_idempotent(client):
         assert client.post('/feedback', json={'correct': True}).status_code == 200
     assert app_module.STATS['guesses']['2']['correct'] == 1
     assert client.post('/feedback', json={'correct': False}).status_code == 409
+
+
+def test_explicit_categories_start_in_separate_branches(client):
+    import json
+    from pathlib import Path
+    data = {'questions': [
+        {'id': 1, 'question': 'Categoria?', 'category_split': True, 'yes': 4, 'no': 5},
+        {'id': 4, 'question': 'Saga espacial?', 'yes': 2, 'no': 3},
+        {'id': 5, 'question': 'Pessoa real?', 'yes': 6, 'no': 7}],
+        'guesses': [{'id': i, 'guess': str(i)} for i in (2, 3, 6, 7)]}
+    Path(app_module.QUESTIONS_FILE).write_text(json.dumps(data))
+    for category, question in [('saga', 'Saga espacial?'), ('character', 'Pessoa real?')]:
+        response = client.post('/start_game', json={'category': category})
+        assert response.get_json() == {'question': question, 'steps': 0}
+        assert client.post('/undo_answer').status_code == 400
+    assert client.post('/start_game', json={'category': 'invalid'}).status_code == 400

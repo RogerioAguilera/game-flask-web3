@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TREE = {
     'questions': [
-        {'id': 1, 'question': 'É uma saga?', 'yes': 4, 'no': 2},
+        {'id': 1, 'question': 'É uma saga?', 'category_split': True, 'yes': 4, 'no': 2},
         {'id': 2, 'question': 'Voa?', 'yes': 10, 'no': 11},
         {'id': 4, 'question': 'É sobre Lanternas Verdes?', 'yes': 12, 'no': 13},
     ],

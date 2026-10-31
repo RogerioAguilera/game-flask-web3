@@ -481,3 +481,18 @@ confirmar o feedback no servidor. Em falha HTTP ou de comunicação, mantém os
 botões para tentar novamente. Repetir a mesma confirmação na sessão não duplica
 as estatísticas; tentar trocar um resultado já confirmado retorna HTTP 409.
 Esses cenários são cobertos por pytest e Cypress.
+
+
+### Categorias de jogo
+
+A tela inicial permite escolher Personagens ou Sagas de quadrinhos. A escolha
+inicia diretamente no ramo correspondente e não conta como pergunta. O botão
+Categorias permite voltar à seleção; iniciar uma partida substitui a anterior.
+A opção “Descobrir pelas perguntas” mantém o percurso completo anterior.
+
+Na base JSON, a pergunta raiz deve ter `category_split: true`, com `yes` apontando
+para a pergunta inicial de sagas e `no` para a de personagens. Sem esse marcador,
+as categorias explícitas são recusadas; o modo automático continua disponível.
+A base local foi configurada, mas permanece ignorada pelo Git. O servidor de
+Cypress inclui sua própria árvore categorizada. O aprendizado após um palpite
+errado na categoria Sagas utiliza os rótulos de saga.

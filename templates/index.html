@@ -292,8 +292,14 @@
 
         <!-- Idle -->
         <div class="state active" id="idleState">
-            <h2>Em quem você está pensando?</h2>
-            <p>Pense em um personagem famoso — real ou fictício — e eu tentarei adivinhar quem é!</p>
+            <h2>Em que você está pensando?</h2>
+            <p>Escolha personagens ou sagas para começar com as perguntas dessa categoria.</p>
+            <label for="gameCategory">Categoria</label>
+            <select id="gameCategory" class="eth-input">
+                <option value="character">Personagens</option>
+                <option value="saga">Sagas de quadrinhos</option>
+                <option value="auto">Descobrir pelas perguntas</option>
+            </select>
             <button class="btn btn-primary" onclick="startGame()">✨ Iniciar Jogo</button>
         </div>
 
@@ -353,6 +359,7 @@
 
         <button class="btn btn-ghost" id="undoAnswer" onclick="undoAnswer()" hidden>↶ Voltar à pergunta anterior</button>
         <div class="game-footer">
+            <button class="footer-action" onclick="if (!gameRequestPending) show('idleState')">Categorias</button>
             <button class="footer-action" onclick="startGame()">↻ <span>Reiniciar</span></button>
             <button class="footer-action" id="historyToggle" aria-controls="historyPanel" aria-expanded="false" onclick="toggleHistory()">◷ <span>Histórico</span></button>
             <div id="scorebar">Acertos: <span id="scoreWins">0</span> de <span id="scoreTotal">0</span></div>
@@ -453,6 +460,7 @@
     }
 
     // ── Game flow ──
+    let gameCategory = 'character';
     function startGame() {
         if (gameRequestPending) return;
         gameRequestPending = true;
@@ -460,6 +468,7 @@
         history = [];
         feedbackGiven = false;
         canLearn = true;
+        gameCategory = document.getElementById('gameCategory').value;
         document.getElementById('learnCharacter').placeholder = 'Nome do personagem *';
         document.getElementById('learnEmoji').placeholder = 'Emoji (opcional)';
         document.getElementById('learnAnswerLabel').textContent = 'Para o personagem correto, a resposta é:';
@@ -479,14 +488,14 @@
         document.getElementById('learnQuestion').value = '';
         document.querySelectorAll('input[name="learnAnswer"]').forEach(r => r.checked = false);
 
-        fetch('/start_game', { method: 'POST' })
-            .then(r => r.json())
+        fetch('/start_game', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({category: gameCategory}) })
+            .then(async r => { const data = await r.json(); if (!r.ok) throw new Error(data.error); return data; })
             .then(data => {
                 currentQuestion = data.question;
                 show('questionState');
                 setQuestion(data.question, 0);
             })
-            .catch(() => alert('Erro ao iniciar o jogo.'))
+            .catch(error => alert(error.message || 'Erro ao iniciar o jogo.'))
             .finally(() => { gameRequestPending = false; syncUndoButton(); });
     }
 
@@ -655,10 +664,14 @@
             document.getElementById('feedbackMsg').textContent = 'Não acertei desta vez. Como houve respostas “Não sei” ou “Talvez”, ainda não consigo aprender o personagem nesta partida. Você pode tentar novamente.';
             return;
         }
-        document.getElementById('feedbackMsg').textContent = '😅 Ops! Me ensine — quem era o personagem?';
+        const saga = gameCategory === 'saga';
+        document.getElementById('learnCharacter').placeholder = saga ? 'Nome da saga *' : 'Nome do personagem *';
+        document.getElementById('learnAnswerLabel').textContent = saga ? 'Para essa saga, a resposta é:' : 'Para o personagem correto, a resposta é:';
+        document.querySelector('#learnForm button').textContent = saga ? '📚 Ensinar saga' : '🧠 Ensinar o Gênio';
+        document.getElementById('feedbackMsg').textContent = saga ? 'Qual era a saga? Vamos aprender.' : '😅 Ops! Me ensine — quem era o personagem?';
 
         document.getElementById('learnQuestionLabel').textContent =
-            `Qual pergunta Sim/Não diferencia seu personagem de "${currentGuessName}"?`;
+            `Qual pergunta Sim/Não diferencia ${saga ? "sua saga" : "seu personagem"} de "${currentGuessName}"?`;
         document.getElementById('learnForm').style.display = 'block';
     }
 

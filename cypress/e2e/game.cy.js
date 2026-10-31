@@ -1,4 +1,5 @@
 const start = () => {
+  cy.get('#gameCategory').select('auto');
   cy.contains('button', 'Iniciar Jogo').click();
   cy.get('#questionText').should('have.text', 'É uma saga?');
 };
@@ -163,3 +164,20 @@ for (const networkFailure of [false, true]) {
     cy.get('#scoreWins').should('have.text', '1');
   });
 }
+
+it('starts sagas directly and uses saga labels after a wrong guess', () => {
+  cy.get('#gameCategory').select('saga');
+  cy.contains('button', 'Iniciar Jogo').click();
+  cy.get('#questionText').should('have.text', 'É sobre Lanternas Verdes?');
+  answer('#btnYes');
+  cy.get('#guessText').should('have.text', 'Crepúsculo Esmeralda');
+  cy.contains('button', 'Errou!').click();
+  cy.get('#learnCharacter').should('have.attr', 'placeholder', 'Nome da saga *');
+  cy.contains('button', 'Ensinar saga').should('be.visible');
+});
+
+it('starts characters directly without the saga branch', () => {
+  cy.contains('button', 'Iniciar Jogo').click();
+  cy.get('#questionText').should('have.text', 'Voa?');
+  cy.get('#undoAnswer').should('not.be.visible');
+});
