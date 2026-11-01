@@ -38,6 +38,8 @@ def main():
         with app.app.test_client() as client:
             assert client.get('/scoreboard/config').json['ready'] is True
             assert client.get('/scoreboard/scores/' + player).json['games'] == '0'
+            assert client.get('/scoreboard/trophy/' + player).json['eligible'] is False
+            assert client.post('/scoreboard/trophy/transaction', json={'player': player}).status_code == 409
             client.post('/start_game')
             client.post('/answer', json={'answer': 'yes'})
             client.post('/feedback', json={'correct': True})
@@ -57,7 +59,25 @@ def main():
             tx['gas'] = 200000
             duplicate = web3.eth.wait_for_transaction_receipt(web3.eth.send_transaction(tx))
             assert duplicate.status == 0
-    print('OK: Flask authorization → local transaction → score/event verified; replay rejected.')
+            assert client.get('/scoreboard/trophy/' + player).json['eligible'] is True
+            nft_tx = client.post('/scoreboard/trophy/transaction', json={'player': player}).json
+            nft_tx.update(chainId=int(nft_tx['chainId'], 16), value=0, **{'from': player})
+            minted = web3.eth.wait_for_transaction_receipt(web3.eth.send_transaction(nft_tx))
+            assert minted.status == 1
+            state = client.get('/scoreboard/trophy/' + player).json
+            assert state['claimed'] and not state['eligible']
+            assert state['tokenId'] == str(int(player, 16))
+            trophy_artifact = json.loads((ROOT / 'contracts/out/GameTrophy.sol/GameTrophy.json').read_text())
+            trophy = web3.eth.contract(address=state['contract'], abi=trophy_artifact['abi'])
+            assert trophy.functions.ownerOf(int(state['tokenId'])).call() == player
+            import base64
+            metadata = json.loads(base64.b64decode(trophy.functions.tokenURI(int(state['tokenId'])).call().split(',', 1)[1]))
+            assert metadata['name'] == 'Primeira partida registrada'
+            assert base64.b64decode(metadata['image'].split(',', 1)[1]).startswith(b'<svg')
+            assert client.post('/scoreboard/trophy/transaction', json={'player': player}).status_code == 409
+            nft_tx['gas'] = 200000
+            assert web3.eth.wait_for_transaction_receipt(web3.eth.send_transaction(nft_tx)).status == 0
+    print('OK: Flask authorization → local transaction → score/event verified; NFT minted and metadata verified; both replays rejected.')
 
 
 if __name__ == '__main__':

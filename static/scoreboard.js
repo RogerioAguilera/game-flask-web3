@@ -18,6 +18,7 @@ async function refreshScoreboard(connect = false) {
     const account = document.getElementById('scoreboardAccount');
     const totals = document.getElementById('scoreboardTotals');
     totals.hidden = true;
+    if (typeof hideTrophy === 'function') hideTrophy();
     account.textContent = '';
     health.textContent = 'Verificando rede e contrato…';
     if (scoreboardConfig) scoreboardConfig.ready = false;
@@ -52,6 +53,7 @@ async function refreshScoreboard(connect = false) {
         document.getElementById('chainCorrect').textContent = scores.correctGuesses;
         document.getElementById('chainQuestions').textContent = scores.totalQuestions;
         totals.hidden = false;
+        if (typeof refreshTrophy === 'function') await refreshTrophy(player, version);
         return true;
     } catch (error) {
         if (version !== scoreboardRefresh) return false;
@@ -91,21 +93,7 @@ async function recordOnChain() {
         const accounts = await wallet.request({ method: 'eth_requestAccounts' });
         const player = accounts[0];
         if (!player) throw new Error('Nenhuma conta selecionada.');
-        const chain = await wallet.request({ method: 'eth_chainId' });
-        if (chain !== scoreboardConfig.chainId) {
-            try {
-                await wallet.request({method: 'wallet_switchEthereumChain', params: [{chainId: scoreboardConfig.chainId}]});
-            } catch (error) {
-                if (error.code !== 4902) throw error;
-                await wallet.request({method: 'wallet_addEthereumChain', params: [{
-                    chainId: scoreboardConfig.chainId, chainName: scoreboardConfig.chainName,
-                    rpcUrls: [scoreboardConfig.rpcUrl], nativeCurrency: {name: 'Ether de teste', symbol: 'ETH', decimals: 18}
-                }]});
-                await wallet.request({method: 'wallet_switchEthereumChain', params: [{chainId: scoreboardConfig.chainId}]});
-            }
-        }
-        if (await wallet.request({method: 'eth_chainId'}) !== scoreboardConfig.chainId)
-            throw new Error('Selecione a rede ' + scoreboardConfig.chainName + ' na carteira.');
+        await ensureScoreboardNetwork(wallet);
         if (run !== scoreboardRun) return;
         const response = await fetch('/scoreboard/transaction', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({player})
@@ -154,8 +142,27 @@ if (window.ethereum && typeof window.ethereum.on === 'function') {
     window.ethereum.on('chainChanged', () => refreshScoreboard());
     window.ethereum.on('disconnect', () => {
         scoreboardRefresh++;
+        if (typeof hideTrophy === 'function') hideTrophy();
         document.getElementById('scoreboardTotals').hidden = true;
         document.getElementById('scoreboardAccount').textContent = 'Carteira desconectada.';
     });
 }
 refreshScoreboard();
+
+async function ensureScoreboardNetwork(wallet) {
+    const chain = await wallet.request({ method: 'eth_chainId' });
+    if (chain !== scoreboardConfig.chainId) {
+        try {
+            await wallet.request({method: 'wallet_switchEthereumChain', params: [{chainId: scoreboardConfig.chainId}]});
+        } catch (error) {
+            if (error.code !== 4902) throw error;
+            await wallet.request({method: 'wallet_addEthereumChain', params: [{
+                chainId: scoreboardConfig.chainId, chainName: scoreboardConfig.chainName,
+                rpcUrls: [scoreboardConfig.rpcUrl], nativeCurrency: {name: 'Ether de teste', symbol: 'ETH', decimals: 18}
+            }]});
+            await wallet.request({method: 'wallet_switchEthereumChain', params: [{chainId: scoreboardConfig.chainId}]});
+        }
+    }
+    if (await wallet.request({method: 'eth_chainId'}) !== scoreboardConfig.chainId)
+        throw new Error('Selecione a rede ' + scoreboardConfig.chainName + ' na carteira.');
+}

@@ -19,8 +19,8 @@ help:
 	  'make contracts-build  Compilar contratos com Forge' \
 	  'make test-contracts   Executar testes Solidity' \
 	  'make anvil            Iniciar Anvil em 127.0.0.1:8545 (Chain ID 31337)' \
-	  'make deploy-anvil     Implantar placar no Anvil em execução' \
-	  'make deploy-ganache   Implantar placar no Ganache em execução'
+	  'make deploy-anvil     Implantar placar e NFT no Anvil em execução' \
+	  'make deploy-ganache   Implantar placar e NFT no Ganache em execução'
 
 run:
 	"$(PYTHON)" app.py

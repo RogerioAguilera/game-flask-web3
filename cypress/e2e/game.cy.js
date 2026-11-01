@@ -181,3 +181,55 @@ it('starts characters directly without the saga branch', () => {
   cy.get('#questionText').should('have.text', 'Voa?');
   cy.get('#undoAnswer').should('not.be.visible');
 });
+
+for (const outcome of ['success', 'rejected', 'reverted', 'ineligible', 'claimed']) {
+  it(`handles NFT trophy ${outcome} with a simulated wallet`, () => {
+    const player = '0x' + '12'.repeat(20);
+    const contract = '0x' + '56'.repeat(20);
+    let minted = outcome === 'claimed';
+    let sends = 0;
+    cy.intercept('GET', '/scoreboard/config', {
+      enabled: true, ready: true, chainId: '0x7a69', chainName: 'Anvil simulado', rpcUrl: 'http://127.0.0.1:1',
+    });
+    cy.intercept('GET', '/scoreboard/scores/*', {games: '1', correctGuesses: '0', totalQuestions: '2'});
+    cy.intercept('GET', '/scoreboard/trophy/*', req => req.reply({
+      contract, chainId: '0x7a69', eligible: !minted && outcome !== 'ineligible', claimed: minted,
+      tokenId: minted ? BigInt(player).toString() : null,
+    }));
+    cy.intercept('POST', '/scoreboard/trophy/transaction', {
+      to: contract, chainId: '0x7a69', data: '0x4e71d92d', value: '0x0',
+    });
+    cy.visit('/', {onBeforeLoad(win) {
+      win.ethereum = {on() {}, async request({method, params}) {
+        if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [player];
+        if (method === 'eth_chainId') return '0x7a69';
+        if (method === 'eth_sendTransaction') {
+          sends++;
+          expect(params[0].to).to.equal(contract);
+          expect(params[0].from).to.equal(player);
+          expect(params[0].value).to.equal('0x0');
+          if (outcome === 'rejected') throw {code: 4001};
+          return '0x' + 'ab'.repeat(32);
+        }
+        if (method === 'eth_getTransactionReceipt') {
+          minted = outcome === 'success';
+          return {status: minted ? '0x1' : '0x0'};
+        }
+        throw new Error(method);
+      }};
+    }});
+    cy.get('#onchainPanel').invoke('prop', 'open', true);
+    cy.get('#trophyPanel').should('be.visible');
+    if (outcome === 'ineligible' || outcome === 'claimed') {
+      cy.get('#claimTrophy').should('be.disabled');
+      cy.get('#trophyEligibility').should('contain.text', outcome === 'claimed' ? 'já resgatado' : 'Registre uma partida');
+      cy.then(() => expect(sends).to.equal(0));
+    } else {
+      cy.get('#claimTrophy').should('be.enabled').click();
+      cy.get('#trophyTransactionStatus').should('contain.text',
+        outcome === 'success' ? 'NFT resgatado' : outcome === 'rejected' ? 'cancelado' : 'revertido');
+      cy.get('#claimTrophy').should(outcome === 'success' ? 'be.disabled' : 'be.enabled');
+      cy.then(() => expect(sends).to.equal(1));
+    }
+  });
+}

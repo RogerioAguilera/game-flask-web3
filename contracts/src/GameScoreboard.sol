@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
+import "./GameTrophy.sol";
 
 /// @notice Records completed games authorized by the Flask server.
 /// @dev Correctness is player feedback, not proof of competitive skill.
 contract GameScoreboard {
     address public immutable authority;
+    GameTrophy public immutable trophy;
     mapping(bytes32 => bool) public recorded;
     struct Score { uint256 games; uint256 correctGuesses; uint256 totalQuestions; }
     mapping(address => Score) public scores;
@@ -13,6 +15,7 @@ contract GameScoreboard {
     constructor(address signer) {
         require(signer != address(0), "Invalid authority");
         authority = signer;
+        trophy = new GameTrophy(address(this));
     }
 
     function recordResult(bytes32 gameId, bool correct, uint256 questions, uint256 deadline,

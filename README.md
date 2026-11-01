@@ -496,3 +496,44 @@ as categorias explícitas são recusadas; o modo automático continua disponíve
 A base local foi configurada, mas permanece ignorada pelo Git. O servidor de
 Cypress inclui sua própria árvore categorizada. O aprendizado após um palpite
 errado na categoria Sagas utiliza os rótulos de saga.
+
+### Troféu NFT da primeira partida
+
+O placar agora cria um contrato ERC-721 `GameTrophy` na implantação. Depois de
+registrar pelo menos uma partida na blockchain (acerto ou erro), a carteira pode
+clicar em **Resgatar troféu NFT** no painel do placar e confirmar outra transação.
+O contrato limita o resgate a uma vez por carteira, por implantação. Transferir o
+NFT não libera outro resgate. É um troféu de participação, não prova de habilidade;
+uma pessoa pode ter várias carteiras.
+
+A imagem SVG e os metadados ficam no contrato, via `tokenURI`, sem IPFS ou serviço
+externo. Após o resgate, o painel mostra contrato e Token ID para importação manual
+na carteira, se necessário. A exibição da imagem depende do suporte da carteira a
+metadados em data URI e à rede local. O resgate não cobra preço, mas paga gás em
+ETH de teste. Não há ERC-20 nem promessa de valor financeiro.
+
+Para habilitar no Anvil:
+
+```bash
+nvm use 22
+npm ci
+# Em um terminal, mantenha o Anvil em execução:
+make anvil
+# Em outro terminal:
+make deploy-anvil
+make run
+```
+
+Se Flask já estiver rodando, pare-o antes de `make run`. A nova implantação cria
+um placar vazio e um novo contrato NFT; não migra partidas nem troféus anteriores.
+Os contratos antigos continuam na rede enquanto o estado do Anvil for preservado.
+Não é necessário reimplantar a cada partida. O placar antigo permanece consultável
+pelo app, mas informa que o troféu está indisponível até configurar a nova versão.
+Nenhuma chave adicional é necessária; a carteira assina o resgate.
+
+Forge usa OpenZeppelin Contracts 5.0.2, fixado no `package-lock.json`; execute
+`npm ci` antes de compilar contratos em uma instalação nova. `make test-contracts`
+cobre elegibilidade, propriedade, transferência e bloqueio de resgate duplicado;
+`make test` cobre a API; `make test-e2e` cobre sucesso, rejeição e reversão com
+carteira simulada. `scripts/check_scoreboard.py` verifica também resgate real,
+metadados e duplicidade em uma blockchain local descartável na porta 18545.

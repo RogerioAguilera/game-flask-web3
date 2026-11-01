@@ -380,6 +380,12 @@
             <button class="btn btn-ghost" onclick="refreshScoreboard()">Atualizar placar</button>
         </div>
         <p id="scoreboardAccount"></p>
+        <div id="trophyPanel" hidden>
+            <p>🏆 Primeira partida registrada · NFT de participação</p>
+            <p id="trophyEligibility" role="status"></p>
+            <button class="btn btn-ghost" id="claimTrophy" onclick="claimTrophy()" disabled>Resgatar troféu NFT</button>
+            <p id="trophyTransactionStatus" role="status" aria-live="polite"></p>
+        </div>
         <dl id="scoreboardTotals" hidden>
             <div><dt>Partidas</dt><dd id="chainGames">0</dd></div>
             <div><dt>Acertos do gênio</dt><dd id="chainCorrect">0</dd></div>
@@ -820,6 +826,7 @@
         .catch(() => { result.textContent = 'Erro de comunicação.'; result.className = 'err'; });
     }
 </script>
+<script src="{{ url_for('static', filename='trophy.js') }}"></script>
 <script src="{{ url_for('static', filename='scoreboard.js') }}"></script>
 <script src="{{ url_for('static', filename='parallax.js') }}"></script>
 </body>

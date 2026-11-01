@@ -4,6 +4,8 @@ test = "test"
 out = "out"
 solc_version = "0.8.24"
 optimizer = true
+remappings = ["@openzeppelin/contracts/=../node_modules/@openzeppelin/contracts/"]
+allow_paths = ["../node_modules/@openzeppelin/contracts"]
 
 # Compatible with Ganache versions that do not support PUSH0 (Shanghai).
 evm_version = "paris"

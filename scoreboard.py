@@ -145,3 +145,54 @@ def scores(player):
                        contract=address, games=str(games), correctGuesses=str(correct), totalQuestions=str(questions))
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+def trophy_state(player):
+    """Discover the trophy from the validated scoreboard, never from client input."""
+    address, key, enabled = configuration()
+    if not enabled:
+        raise ScoreboardUnavailable('Placar não configurado.')
+    network = network_configuration()
+    client, address = validated_contract(network, address, key)
+    try:
+        result = client.eth.call({'to': address, 'data': Web3.keccak(text='trophy()')[:4]})
+        trophy = Web3.to_checksum_address(decode(['address'], result)[0])
+        if int(trophy, 16) == 0 or not client.eth.get_code(trophy):
+            raise ValueError('missing trophy')
+        claimed = decode(['bool'], client.eth.call({
+            'to': trophy, 'data': Web3.keccak(text='claimed(address)')[:4] + encode(['address'], [player])}))[0]
+        games, _, _ = read_scores(client, address, player)
+    except Exception:
+        raise ScoreboardUnavailable('Troféu indisponível. A versão implantada pode não incluir NFT; confira a rede ou implante a nova versão do placar.')
+    return {'contract': trophy, 'chainId': hex(network['chain_id']), 'claimed': claimed,
+            'eligible': games > 0 and not claimed,
+            'tokenId': str(int(player, 16)) if claimed else None}
+
+
+@scoreboard.get('/scoreboard/trophy/<player>')
+def trophy_status(player):
+    if not Web3.is_address(player) or int(player, 16) == 0:
+        return jsonify(error='Endereço da carteira inválido.'), 400
+    try:
+        result = trophy_state(Web3.to_checksum_address(player))
+    except (ValueError, ScoreboardUnavailable) as error:
+        return jsonify(error=str(error)), 503
+    response = jsonify(result)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@scoreboard.post('/scoreboard/trophy/transaction')
+def trophy_transaction():
+    data = request.get_json(silent=True)
+    player = data.get('player') if isinstance(data, dict) else None
+    if not isinstance(player, str) or not Web3.is_address(player) or int(player, 16) == 0:
+        return jsonify(error='Endereço da carteira inválido.'), 400
+    try:
+        state = trophy_state(Web3.to_checksum_address(player))
+    except (ValueError, ScoreboardUnavailable) as error:
+        return jsonify(error=str(error)), 503
+    if not state['eligible']:
+        return jsonify(error='Troféu já resgatado.' if state['claimed'] else 'Registre uma partida na blockchain primeiro.'), 409
+    return jsonify(to=state['contract'], data='0x' + Web3.keccak(text='claim()')[:4].hex(),
+                   chainId=state['chainId'], value='0x0')

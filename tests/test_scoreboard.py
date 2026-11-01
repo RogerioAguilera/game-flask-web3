@@ -168,3 +168,49 @@ def test_public_network_allowlist(chain, url):
     from scoreboard_network import network_configuration
     with pytest.raises(ValueError):
         network_configuration({'SCOREBOARD_CHAIN_ID': str(chain), 'SCOREBOARD_RPC_URL': url})
+
+
+@pytest.mark.parametrize('games,claimed,status', [(0, False, 409), (1, False, 200), (1, True, 409)])
+def test_trophy_eligibility_and_transaction(configured, monkeypatch, games, claimed, status):
+    client, _ = configured
+    player = '0x' + '34' * 20
+    trophy = '0x' + '56' * 20
+    fake = scoreboard_module.rpc_client('unused')
+    original = fake.eth.call
+    def call(tx):
+        selector = tx['data'][:4]
+        if selector == Web3.keccak(text='trophy()')[:4]:
+            return encode(['address'], [trophy])
+        if selector == Web3.keccak(text='claimed(address)')[:4]:
+            assert decode(['address'], tx['data'][4:])[0] == player
+            return encode(['bool'], [claimed])
+        if selector == Web3.keccak(text='scores(address)')[:4]:
+            return encode(['uint256'] * 3, [games, 0, 2])
+        return original(tx)
+    fake.eth.call = call
+    monkeypatch.setattr(scoreboard_module, 'rpc_client', lambda url: fake)
+    response = client.get('/scoreboard/trophy/' + player)
+    assert response.status_code == 200
+    assert response.headers['Cache-Control'] == 'no-store'
+    assert response.json['eligible'] == (games > 0 and not claimed)
+    assert response.json['tokenId'] == (str(int(player, 16)) if claimed else None)
+    tx = client.post('/scoreboard/trophy/transaction', json={'player': player, 'to': player})
+    assert tx.status_code == status
+    if status == 200:
+        assert tx.json['to'] == trophy
+        assert tx.json['data'] == '0x' + Web3.keccak(text='claim()')[:4].hex()
+        assert tx.json['value'] == '0x0'
+
+
+def test_old_board_keeps_scores_without_trophy(configured):
+    client, _ = configured
+    player = '0x' + '34' * 20
+    assert client.get('/scoreboard/config').json['ready']
+    assert client.get('/scoreboard/scores/' + player).status_code == 200
+    assert client.get('/scoreboard/trophy/' + player).status_code == 503
+    assert client.post('/scoreboard/trophy/transaction', json={'player': player}).status_code == 503
+
+
+@pytest.mark.parametrize('player', [None, [], 'invalid', '0x' + '00' * 20])
+def test_trophy_invalid_wallet(client, player):
+    assert client.post('/scoreboard/trophy/transaction', json={'player': player}).status_code == 400
