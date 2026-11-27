@@ -56,6 +56,7 @@ def main():
             assert [scores['games'], scores['correctGuesses'], scores['totalQuestions']] == ['1', '1', '1']
             events = board.events.ResultRecorded().process_receipt(receipt)
             assert events[0]['args']['player'] == player
+            tx.pop('nonce', None)  # Replay with a fresh nonce to exercise the contract guard.
             tx['gas'] = 200000
             duplicate = web3.eth.wait_for_transaction_receipt(web3.eth.send_transaction(tx))
             assert duplicate.status == 0
@@ -75,6 +76,7 @@ def main():
             assert metadata['name'] == 'Primeira partida registrada'
             assert base64.b64decode(metadata['image'].split(',', 1)[1]).startswith(b'<svg')
             assert client.post('/scoreboard/trophy/transaction', json={'player': player}).status_code == 409
+            nft_tx.pop('nonce', None)
             nft_tx['gas'] = 200000
             assert web3.eth.wait_for_transaction_receipt(web3.eth.send_transaction(nft_tx)).status == 0
     print('OK: Flask authorization → local transaction → score/event verified; NFT minted and metadata verified; both replays rejected.')

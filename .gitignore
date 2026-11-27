@@ -48,6 +48,11 @@ instance/
 questions.json
 stats.json
 
+# Neo4j bind mounts
+/data/
+/logs/
+/import/
+
 # Foundry build artifacts
 /out/
 /cache/

@@ -46,3 +46,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{o
 .uncertain-answers{display:flex;justify-content:center;gap:14px;width:100%;flex-wrap:wrap}.uncertain-answers .btn{flex:1;max-width:220px}.uncertain-help{font-size:.85rem;color:var(--muted);text-align:center}.hist-uncertain{background:#bc64ee30;color:#e6b6ff}
 
 #undoAnswer{align-self:center;margin-top:14px}#undoAnswer[hidden]{display:none}
+
+/* Category selection: primary choices first, guided discovery as an alternative. */
+.category-options{border:0;padding:0;margin:0;width:100%;max-width:650px;text-align:left;min-width:0}
+.category-options legend{font-size:.9rem;color:var(--muted);margin-bottom:12px}
+.category-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.category-choice{display:flex;align-items:flex-start;gap:12px;border:1px solid #7489bf70;border-radius:16px;padding:18px;background:#15233790;cursor:pointer}
+.category-choice:has(input:checked){border-color:#19e6bd;background:#123737;box-shadow:0 0 0 1px #19e6bd}
+.category-choice:focus-within{outline:3px solid #84f4f7;outline-offset:3px}
+.category-choice input{accent-color:#19e6bd;margin-top:4px;flex-shrink:0;width:18px;height:18px}
+.category-copy{display:flex;flex-direction:column;gap:8px}
+.category-copy strong{font-size:1rem;color:#fff}
+.category-copy>span{font-size:.9rem;color:#bdc9da;line-height:1.5}
+.category-auto{margin-top:14px;background:transparent;padding:14px 18px}
+@media(max-width:600px){.category-grid{grid-template-columns:1fr}.category-choice{padding:16px}}

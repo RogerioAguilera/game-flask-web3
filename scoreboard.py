@@ -86,6 +86,16 @@ def config():
                    chainId=hex(network['chain_id']), chainName=network['name'], rpcUrl=network['wallet_rpc_url'])
 
 
+def local_nonce(network, client, player):
+    """Avoid stale wallet nonces after a local development chain is restarted."""
+    if network['public']:
+        return {}
+    try:
+        return {'nonce': hex(client.eth.get_transaction_count(player, 'pending'))}
+    except Exception:
+        raise ScoreboardUnavailable('Não foi possível consultar a sequência da carteira na rede local. Tente novamente.')
+
+
 @scoreboard.post('/scoreboard/transaction')
 def transaction():
     address, key, enabled = configuration()
@@ -103,7 +113,8 @@ def transaction():
         return jsonify(error='Endereço da carteira inválido.'), 400
     player = Web3.to_checksum_address(player)
     try:
-        _, address = validated_contract(network, address, key)
+        client, address = validated_contract(network, address, key)
+        nonce = local_nonce(network, client, player)
     except ScoreboardUnavailable as error:
         return jsonify(error=str(error)), 503
     deadline = int(time.time()) + 600
@@ -121,7 +132,7 @@ def transaction():
             signature.r.to_bytes(32, 'big'), signature.s.to_bytes(32, 'big')]
     selector = Web3.keccak(text='recordResult(bytes32,bool,uint256,uint256,uint8,bytes32,bytes32)')[:4]
     return jsonify(to=address, data='0x' + (selector + encode(types, args)).hex(),
-                   chainId=hex(network['chain_id']), value='0x0')
+                   chainId=hex(network['chain_id']), value='0x0', **nonce)
 
 
 @scoreboard.get('/scoreboard/scores/<player>')
@@ -194,5 +205,10 @@ def trophy_transaction():
         return jsonify(error=str(error)), 503
     if not state['eligible']:
         return jsonify(error='Troféu já resgatado.' if state['claimed'] else 'Registre uma partida na blockchain primeiro.'), 409
+    try:
+        network = network_configuration()
+        nonce = local_nonce(network, rpc_client(network['rpc_url']), Web3.to_checksum_address(player))
+    except (ValueError, ScoreboardUnavailable) as error:
+        return jsonify(error=str(error)), 503
     return jsonify(to=state['contract'], data='0x' + Web3.keccak(text='claim()')[:4].hex(),
-                   chainId=state['chainId'], value='0x0')
+                   chainId=state['chainId'], value='0x0', **nonce)

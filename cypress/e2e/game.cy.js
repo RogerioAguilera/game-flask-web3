@@ -1,5 +1,5 @@
 const start = () => {
-  cy.get('#gameCategory').select('auto');
+  cy.get('[name=gameCategory][value=auto]').check();
   cy.contains('button', 'Iniciar Jogo').click();
   cy.get('#questionText').should('have.text', 'É uma saga?');
 };
@@ -166,7 +166,7 @@ for (const networkFailure of [false, true]) {
 }
 
 it('starts sagas directly and uses saga labels after a wrong guess', () => {
-  cy.get('#gameCategory').select('saga');
+  cy.get('[name=gameCategory][value=saga]').check();
   cy.contains('button', 'Iniciar Jogo').click();
   cy.get('#questionText').should('have.text', 'É sobre Lanternas Verdes?');
   answer('#btnYes');

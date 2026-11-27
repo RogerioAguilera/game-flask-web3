@@ -174,6 +174,26 @@ Expanda **Consultar saldo Ethereum**, informe um endereço público `0x...` e cl
 
 A configuração padrão consulta **Sepolia**, uma rede de testes. Não inclui tokens como USDT nem NFTs. Essa consulta é independente do placar: configurar Ganache ou Anvil para registrar partidas não altera `WEB3_PROVIDER_URL`.
 
+## Grafo de decisões no Neo4j
+
+Defina `NEO4J_PASSWORD` no arquivo `.env` e execute na raiz do projeto, com o ambiente Python ativado:
+
+```bash
+docker-compose up -d neo4j
+python -m pip install -r requirements.txt
+python scripts/import_neo4j.py
+```
+
+O importador usa `questions.json` por padrão e aceita `--questions caminho.json`. Ele preserva os IDs e atualiza os ramos dos nós presentes no arquivo em uma única transação. Se um nó for removido do JSON, ele permanece no banco. O Flask continua usando o JSON para jogar e aprender. Para refletir o aprendizado no grafo, execute novamente o importador.
+
+No Neo4j Browser (`http://localhost:7474`), esta consulta mostra os dois ramos da pergunta inicial:
+
+```cypher
+MATCH (q:GameFlaskNode:Pergunta {id: 1})-[r:RESPOSTA]->(destino:GameFlaskNode)
+RETURN q.question AS pergunta, r.valor AS resposta, destino.id AS proximo_id
+ORDER BY resposta
+```
+
 ## Placar em contrato inteligente
 
 ### O que o contrato registra
@@ -485,10 +505,11 @@ Esses cenários são cobertos por pytest e Cypress.
 
 ### Categorias de jogo
 
-A tela inicial permite escolher Personagens ou Sagas de quadrinhos. A escolha
+A tela inicial apresenta cartões de Personagens e Sagas de quadrinhos, com uma
+breve descrição de cada opção. Nova partida abre essa seleção. A escolha
 inicia diretamente no ramo correspondente e não conta como pergunta. O botão
 Categorias permite voltar à seleção; iniciar uma partida substitui a anterior.
-A opção “Descobrir pelas perguntas” mantém o percurso completo anterior.
+A opção “Deixar o gênio descobrir” mantém o percurso completo anterior.
 
 Na base JSON, a pergunta raiz deve ter `category_split: true`, com `yes` apontando
 para a pergunta inicial de sagas e `no` para a de personagens. Sem esse marcador,
@@ -537,3 +558,11 @@ cobre elegibilidade, propriedade, transferência e bloqueio de resgate duplicado
 `make test` cobre a API; `make test-e2e` cobre sucesso, rejeição e reversão com
 carteira simulada. `scripts/check_scoreboard.py` verifica também resgate real,
 metadados e duplicidade em uma blockchain local descartável na porta 18545.
+
+### Sequência de transações em redes locais
+
+O servidor inclui o nonce consultado com `pending` nas transações de registro e
+resgate em redes locais. Isso evita reutilizar a sequência antiga da carteira após
+reiniciar o Anvil. Em Sepolia, a carteira continua gerenciando o nonce. Não aprove
+solicitações antigas após reiniciar a rede; feche-as e inicie uma nova partida.
+O histórico exibido pela extensão pode precisar ser limpo separadamente.

@@ -283,7 +283,7 @@
 
 <header class="site-header">
     <a class="brand" href="/">Web3 Adivinhador <span class="brand-gem" aria-hidden="true">◈</span></a>
-    <details class="site-menu"><summary aria-label="Abrir menu">☰</summary><nav><a href="#ethCard">Consultar saldo</a><button onclick="startGame()">Nova partida</button></nav></details>
+    <details class="site-menu"><summary aria-label="Abrir menu">☰</summary><nav><a href="#ethCard">Consultar saldo</a><button onclick="chooseCategory()">Nova partida</button></nav></details>
 </header>
 <main>
     <!-- ── Jogo ── -->
@@ -294,12 +294,23 @@
         <div class="state active" id="idleState">
             <h2>Em que você está pensando?</h2>
             <p>Escolha personagens ou sagas para começar com as perguntas dessa categoria.</p>
-            <label for="gameCategory">Categoria</label>
-            <select id="gameCategory" class="eth-input">
-                <option value="character">Personagens</option>
-                <option value="saga">Sagas de quadrinhos</option>
-                <option value="auto">Descobrir pelas perguntas</option>
-            </select>
+            <fieldset class="category-options" id="gameCategory">
+                <legend>Escolha o que o gênio vai adivinhar</legend>
+                <div class="category-grid">
+                    <label class="category-choice">
+                        <input type="radio" name="gameCategory" value="character" checked>
+                        <span class="category-copy"><strong>Personagens</strong><span>Pessoas reais ou fictícias: atletas, artistas, heróis e muito mais.</span></span>
+                    </label>
+                    <label class="category-choice">
+                        <input type="radio" name="gameCategory" value="saga">
+                        <span class="category-copy"><strong>Sagas de quadrinhos</strong><span>Uma história completa, como Crepúsculo Esmeralda.</span></span>
+                    </label>
+                </div>
+                <label class="category-choice category-auto">
+                    <input type="radio" name="gameCategory" value="auto">
+                    <span class="category-copy"><strong>Deixar o gênio descobrir</strong><span>Comece pelas perguntas gerais, sem escolher uma categoria.</span></span>
+                </label>
+            </fieldset>
             <button class="btn btn-primary" onclick="startGame()">✨ Iniciar Jogo</button>
         </div>
 
@@ -359,7 +370,7 @@
 
         <button class="btn btn-ghost" id="undoAnswer" onclick="undoAnswer()" hidden>↶ Voltar à pergunta anterior</button>
         <div class="game-footer">
-            <button class="footer-action" onclick="if (!gameRequestPending) show('idleState')">Categorias</button>
+            <button class="footer-action" onclick="chooseCategory()">Categorias</button>
             <button class="footer-action" onclick="startGame()">↻ <span>Reiniciar</span></button>
             <button class="footer-action" id="historyToggle" aria-controls="historyPanel" aria-expanded="false" onclick="toggleHistory()">◷ <span>Histórico</span></button>
             <div id="scorebar">Acertos: <span id="scoreWins">0</span> de <span id="scoreTotal">0</span></div>
@@ -466,6 +477,14 @@
     }
 
     // ── Game flow ──
+    function chooseCategory() {
+        if (gameRequestPending) return;
+        show('idleState');
+        const menu = document.querySelector('.site-menu');
+        if (menu) menu.open = false;
+        document.querySelector('input[name=gameCategory]:checked').focus();
+    }
+
     let gameCategory = 'character';
     function startGame() {
         if (gameRequestPending) return;
@@ -474,7 +493,7 @@
         history = [];
         feedbackGiven = false;
         canLearn = true;
-        gameCategory = document.getElementById('gameCategory').value;
+        gameCategory = document.querySelector('input[name=gameCategory]:checked').value;
         document.getElementById('learnCharacter').placeholder = 'Nome do personagem *';
         document.getElementById('learnEmoji').placeholder = 'Emoji (opcional)';
         document.getElementById('learnAnswerLabel').textContent = 'Para o personagem correto, a resposta é:';

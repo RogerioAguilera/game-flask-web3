@@ -20,6 +20,10 @@ def configured(client, monkeypatch):
         def chain_id(self):
             return int(os.getenv('SCOREBOARD_CHAIN_ID', '1337'))
 
+        def get_transaction_count(self, player, block):
+            assert block == 'pending'
+            return 1
+
         def get_code(self, address):
             return b'\x60\x00'
 
@@ -57,6 +61,7 @@ def test_signed_result_uses_server_values(configured, monkeypatch, chain_id):
     assert response.status_code == 200
     tx = response.json
     assert tx['chainId'] == hex(chain_id)
+    assert tx.get('nonce') == (None if chain_id == 11155111 else '0x1')
     game, correct, questions, deadline, v, r, s = decode(
         ['bytes32', 'bool', 'uint256', 'uint256', 'uint8', 'bytes32', 'bytes32'], bytes.fromhex(tx['data'][10:]))
     assert correct is True and questions == 1
@@ -200,6 +205,8 @@ def test_trophy_eligibility_and_transaction(configured, monkeypatch, games, clai
         assert tx.json['to'] == trophy
         assert tx.json['data'] == '0x' + Web3.keccak(text='claim()')[:4].hex()
         assert tx.json['value'] == '0x0'
+        if int(os.getenv('SCOREBOARD_CHAIN_ID', '1337')) != 11155111:
+            assert tx.json['nonce'] == '0x1'
 
 
 def test_old_board_keeps_scores_without_trophy(configured):
@@ -214,3 +221,20 @@ def test_old_board_keeps_scores_without_trophy(configured):
 @pytest.mark.parametrize('player', [None, [], 'invalid', '0x' + '00' * 20])
 def test_trophy_invalid_wallet(client, player):
     assert client.post('/scoreboard/trophy/transaction', json={'player': player}).status_code == 400
+
+
+def test_nonce_query_failure_blocks_local_submission(configured, monkeypatch):
+    client, _ = configured
+    monkeypatch.setenv('SCOREBOARD_CHAIN_ID', '31337')
+    fake = scoreboard_module.rpc_client('unused')
+    def unavailable(*args):
+        raise ConnectionError('private-provider-details')
+    fake.eth.get_transaction_count = unavailable
+    monkeypatch.setattr(scoreboard_module, 'rpc_client', lambda url: fake)
+    client.post('/start_game')
+    client.post('/answer', json={'answer': 'yes'})
+    client.post('/feedback', json={'correct': True})
+    response = client.post('/scoreboard/transaction', json={'player': '0x' + '34' * 20})
+    assert response.status_code == 503
+    assert 'data' not in response.json
+    assert 'private-provider-details' not in response.get_data(as_text=True)
