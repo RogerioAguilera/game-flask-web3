@@ -153,6 +153,7 @@ O contador da interface é mantido em memória no navegador e reinicia ao recarr
 | --- | --- | --- |
 | `SECRET_KEY` | Assina a sessão Flask | `supersecretkey`, apenas exemplo; substitua por um segredo aleatório |
 | `FLASK_DEBUG` | Ativa debug com `true`, `1` ou `yes` | `false` |
+| `GAME_TREE_BACKEND` | Armazenamento da árvore de decisões (`json` ou `neo4j`) | `json` |
 | `QUESTIONS_FILE` | Caminho da base de perguntas | `questions.json` na pasta de `app.py` |
 | `STATS_FILE` | Caminho das estatísticas | `stats.json` na pasta de `app.py` |
 | `WEB3_PROVIDER_URL` | RPC usado pela consulta de saldo e `/network` | `https://ethereum-sepolia-rpc.publicnode.com` |
@@ -184,7 +185,7 @@ python -m pip install -r requirements.txt
 python scripts/import_neo4j.py
 ```
 
-O importador usa `questions.json` por padrão e aceita `--questions caminho.json`. Ele preserva os IDs e atualiza os ramos dos nós presentes no arquivo em uma única transação. Se um nó for removido do JSON, ele permanece no banco. O Flask continua usando o JSON para jogar e aprender. Para refletir o aprendizado no grafo, execute novamente o importador.
+O importador usa `questions.json` por padrão e aceita `--questions caminho.json`. Ele preserva os IDs e atualiza os ramos dos nós presentes no arquivo em uma única transação. Se um nó for removido do JSON, ele permanece no banco. Use o importador para carregar a base inicial. Uma nova importação sobrescreve os ramos dos nós presentes no arquivo, inclusive os ramos que o jogo já modificou.
 
 No Neo4j Browser (`http://localhost:7474`), esta consulta mostra os dois ramos da pergunta inicial:
 
@@ -193,6 +194,12 @@ MATCH (q:GameFlaskNode:Pergunta {id: 1})-[r:RESPOSTA]->(destino:GameFlaskNode)
 RETURN q.question AS pergunta, r.valor AS resposta, destino.id AS proximo_id
 ORDER BY resposta
 ```
+
+### Usar o grafo no Flask
+
+Depois da importação, adicione `GAME_TREE_BACKEND=neo4j` ao `.env` e reinicie o Flask. A aplicação usa `NEO4J_PASSWORD`, `NEO4J_URI` (padrão `neo4j://localhost:7687`), `NEO4J_USERNAME` (padrão `neo4j`) e `NEO4J_DATABASE` (padrão `neo4j`), assim como o importador. Com `GAME_TREE_BACKEND=json`, o Flask usa o arquivo indicado em `QUESTIONS_FILE`.
+
+No modo Neo4j, o Flask consulta o grafo durante a partida e grava os aprendizados no próprio banco. Se outra partida já tiver alterado o ramo percorrido, `/learn` retorna HTTP 409 e pede para reiniciar a partida. O placar e os troféus seguem usando os contratos Ethereum como fonte oficial.
 
 ## Placar em contrato inteligente
 

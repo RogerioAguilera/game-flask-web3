@@ -6,6 +6,8 @@ import json
 from urllib.parse import urlsplit
 import secrets
 from scoreboard import scoreboard
+from decision_graph import BranchChanged, Neo4jTree
+from neo4j.exceptions import DriverError, Neo4jError
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env.scoreboard'))
 load_dotenv()
@@ -43,7 +45,15 @@ QUESTIONS_FILE = os.getenv('QUESTIONS_FILE', os.path.join(BASE_DIR, 'questions.j
 STATS_FILE = os.getenv('STATS_FILE', os.path.join(BASE_DIR, 'stats.json'))
 
 
+TREE_BACKEND = os.getenv('GAME_TREE_BACKEND', 'json')
+if TREE_BACKEND not in ('json', 'neo4j'):
+    raise ValueError('GAME_TREE_BACKEND deve ser json ou neo4j.')
+GRAPH = Neo4jTree() if TREE_BACKEND == 'neo4j' else None
+
+
 def load_data():
+    if GRAPH is not None:
+        return GRAPH.read()
     with open(QUESTIONS_FILE, encoding='utf-8') as f:
         _data = json.load(f)
     return (
@@ -52,10 +62,10 @@ def load_data():
     )
 
 
-def save_data():
+def save_data(questions, guesses):
     data = {
-        'questions': list(QUESTIONS.values()),
-        'guesses': list(GUESSES.values()),
+        'questions': list(questions.values()),
+        'guesses': list(guesses.values()),
     }
     with open(QUESTIONS_FILE, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
@@ -100,26 +110,37 @@ def _normalize(text):
     return ' '.join(text.strip().casefold().split())
 
 
-def find_guess_id_by_name(character):
+def find_guess_id_by_name(guesses, character):
     target = _normalize(character)
-    for g in GUESSES.values():
+    for g in guesses.values():
         if _normalize(g['guess']) == target:
             return g['id']
     return None
 
 
-def find_existing_disambiguator(wrong_guess_id, new_char_id, question_text):
+def find_existing_disambiguator(questions, wrong_guess_id, new_char_id, question_text):
     """Se essa mesma pergunta já separa exatamente esses dois personagens em algum
     ponto da árvore, devolve o id do nó existente (para reaproveitar em vez de duplicar)."""
     target = _normalize(question_text)
-    for q in QUESTIONS.values():
+    for q in questions.values():
         if _normalize(q['question']) == target and {q.get('yes'), q.get('no')} == {wrong_guess_id, new_char_id}:
             return q['id']
     return None
 
 
-QUESTIONS, GUESSES = load_data()
+QUESTIONS, GUESSES = load_data() if GRAPH is None else ({}, {})
 STATS = load_stats()
+
+
+def current_tree():
+    return GRAPH.read() if GRAPH is not None else (QUESTIONS, GUESSES)
+
+
+@app.errorhandler(DriverError)
+@app.errorhandler(Neo4jError)
+def graph_unavailable(error):
+    app.logger.error('Erro ao acessar a árvore no Neo4j', exc_info=error)
+    return jsonify({'error': 'Árvore de decisões indisponível.'}), 503
 
 
 @app.route('/')
@@ -130,7 +151,9 @@ def index():
 @app.route('/start_game', methods=['POST'])
 def start_game():
     global QUESTIONS, GUESSES
-    QUESTIONS, GUESSES = load_data()
+    if GRAPH is None:
+        QUESTIONS, GUESSES = load_data()
+    questions, _ = current_tree()
     for key in ('last_guess_id', 'last_parent_q', 'last_parent_dir', 'result_correct', 'uncertain_root', 'uncertain_answers', 'answer_history', 'unmatched_id'):
         session.pop(key, None)
     data = request.get_json(silent=True) or {}
@@ -141,16 +164,16 @@ def start_game():
         return jsonify({'error': 'Categoria inválida.'}), 400
     root = 1
     if category != 'auto':
-        if not QUESTIONS[1].get('category_split'):
+        if not questions[1].get('category_split'):
             return jsonify({'error': 'Esta base ainda não possui categorias configuradas.'}), 400
-        root = QUESTIONS[1]['yes' if category == 'saga' else 'no']
-        if root not in QUESTIONS:
+        root = questions[1]['yes' if category == 'saga' else 'no']
+        if root not in questions:
             return jsonify({'error': 'Categoria sem pergunta inicial.'}), 400
     session['category'] = category
     session['game_id'] = secrets.token_hex(32)
     session['current_q'] = root
     session['steps'] = 0
-    return jsonify({'question': QUESTIONS[root]['question'], 'steps': 0})
+    return jsonify({'question': questions[root]['question'], 'steps': 0})
 
 
 def unmatched_result(node_id, steps, can_learn):
@@ -160,7 +183,7 @@ def unmatched_result(node_id, steps, can_learn):
                     'can_learn': can_learn})
 
 
-def uncertain_answer(current_q, user_answer, steps):
+def uncertain_answer(questions, guesses, current_q, user_answer, steps):
     """Rank reachable paths, retaining both branches for uncertain answers."""
     root = session.setdefault('uncertain_root', current_q)
     answers = dict(session.get('uncertain_answers', {}))
@@ -169,17 +192,17 @@ def uncertain_answer(current_q, user_answer, steps):
     candidates = []
 
     def walk(node_id, path, weight):
-        if node_id in GUESSES:
+        if node_id in guesses:
             candidates.append((node_id, path, weight))
             return
-        if node_id not in QUESTIONS or node_id in path:
+        if node_id not in questions or node_id in path:
             return
         for direction in ('yes', 'no'):
             response = answers.get(str(node_id))
             if response in ('yes', 'no') and response != direction:
                 continue
             factor = (0.75 if direction == 'yes' else 0.25) if response == 'maybe' else 1
-            walk(QUESTIONS[node_id][direction], {**path, node_id: direction}, weight * factor)
+            walk(questions[node_id][direction], {**path, node_id: direction}, weight * factor)
 
     walk(root, {}, 1)
     if not candidates:
@@ -194,13 +217,13 @@ def uncertain_answer(current_q, user_answer, steps):
         qid = max(remaining, key=lambda key: (
             min(remaining[key].values()), sum(remaining[key].values())))
         session['current_q'] = qid
-        return jsonify({'question': QUESTIONS[qid]['question'], 'steps': steps})
+        return jsonify({'question': questions[qid]['question'], 'steps': steps})
     guess_id, _, _ = max(candidates, key=lambda candidate: candidate[2])
     session['current_q'] = guess_id
     session['last_guess_id'] = guess_id
     session.pop('last_parent_q', None)
     session.pop('last_parent_dir', None)
-    guess = GUESSES[guess_id]
+    guess = guesses[guess_id]
     if guess.get('unmatched'):
         return unmatched_result(guess_id, steps, False)
     record_guess_reached(guess_id)
@@ -216,7 +239,8 @@ def answer():
     user_answer = data.get('answer')
     current_q = session.get('current_q', 1)
 
-    q = QUESTIONS.get(current_q)
+    questions, guesses = current_tree()
+    q = questions.get(current_q)
     if not q:
         return jsonify({'error': 'Jogo já finalizado ou pergunta inválida.'}), 400
 
@@ -233,14 +257,14 @@ def answer():
     session['steps'] = steps
     record_question_answer(current_q, user_answer)
     if user_answer in ('unknown', 'maybe') or 'uncertain_root' in session:
-        return uncertain_answer(current_q, user_answer, steps)
+        return uncertain_answer(questions, guesses, current_q, user_answer, steps)
 
-    next_q = QUESTIONS.get(next_id)
+    next_q = questions.get(next_id)
     if next_q:
         session['current_q'] = next_id
         return jsonify({'question': next_q['question'], 'steps': steps})
 
-    guess = GUESSES.get(next_id)
+    guess = guesses.get(next_id)
     session['current_q'] = next_id
     session['last_guess_id'] = next_id
     session['last_parent_q'] = current_q
@@ -262,7 +286,8 @@ def undo_answer():
     if not trail:
         return jsonify({'error': 'Não há resposta para corrigir.'}), 400
     qid, response, was_uncertain = trail[-1]
-    if qid not in QUESTIONS:
+    questions, _ = current_tree()
+    if qid not in questions:
         return jsonify({'error': 'As perguntas mudaram. Reinicie a partida.'}), 409
     trail.pop()
     session['answer_history'] = trail
@@ -285,13 +310,14 @@ def undo_answer():
         counts = STATS['guesses'].get(str(guess_id), {})
         counts['reached'] = max(0, counts.get('reached', 0) - 1)
     save_stats()
-    return jsonify({'question': QUESTIONS[qid]['question'], 'steps': session['steps']})
+    return jsonify({'question': questions[qid]['question'], 'steps': session['steps']})
 
 
 @app.route('/feedback', methods=['POST'])
 def feedback():
     guess_id = session.get('last_guess_id')
-    if not guess_id or guess_id not in GUESSES:
+    _, guesses = current_tree()
+    if not guess_id or guess_id not in guesses:
         return jsonify({'error': 'Sessão inválida para feedback.'}), 400
 
     data = get_json_body()
@@ -313,9 +339,10 @@ def feedback():
 
 @app.route('/stats', methods=['GET'])
 def stats():
+    questions, guesses = current_tree()
     question_report = []
     for qid_str, counts in STATS['questions'].items():
-        q = QUESTIONS.get(int(qid_str))
+        q = questions.get(int(qid_str))
         if not q:
             continue
         asked = sum(counts.get(value, 0) for value in ('yes', 'no', 'unknown', 'maybe'))
@@ -333,7 +360,7 @@ def stats():
 
     guess_report = []
     for gid_str, counts in STATS['guesses'].items():
-        g = GUESSES.get(int(gid_str))
+        g = guesses.get(int(gid_str))
         if not g:
             continue
         feedback_total = counts['correct'] + counts['wrong']
@@ -353,8 +380,9 @@ def stats():
 
 @app.route('/learn', methods=['POST'])
 def learn():
+    global QUESTIONS, GUESSES
     wrong_guess_id = session.get('last_guess_id') or session.get('unmatched_id')
-    if not wrong_guess_id or wrong_guess_id not in GUESSES:
+    if not wrong_guess_id or (GRAPH is None and wrong_guess_id not in GUESSES):
         return jsonify({'error': 'Sessão inválida para aprendizado.'}), 400
 
     data = get_json_body()
@@ -376,56 +404,58 @@ def learn():
     # nó "parecido" quando o mesmo personagem é reaproveitado em vários ramos).
     parent_id = session.get('last_parent_q')
     parent_dir = session.get('last_parent_dir')
-    parent_q = QUESTIONS.get(parent_id)
-    if not parent_q or parent_dir not in ('yes', 'no') or parent_q.get(parent_dir) != wrong_guess_id:
+    if parent_id is None or parent_dir not in ('yes', 'no'):
         return jsonify({'error': 'Não foi possível localizar o nó pai.'}), 400
 
-    # Reaproveita o personagem se ele já existir na árvore (evita nomes duplicados).
-    existing_char_id = find_guess_id_by_name(character)
-
-    # Se essa mesma pergunta já separa exatamente esse par de personagens em algum
-    # ponto da árvore, reaproveita o nó existente em vez de duplicar a pergunta.
-    if existing_char_id is not None:
-        existing_node_id = find_existing_disambiguator(wrong_guess_id, existing_char_id, question_text)
-        if existing_node_id == parent_id:
-            # O próprio nó pai já é o disambiguador certo (a árvore já sabia a resposta) — nada a fazer.
-            return jsonify({'success': True, 'character': GUESSES[existing_char_id]['guess']})
-        if existing_node_id is not None:
-            parent_q[parent_dir] = existing_node_id
-            try:
-                save_data()
-            except Exception:
-                parent_q[parent_dir] = wrong_guess_id
-                return jsonify({'error': 'Erro ao salvar aprendizado.'}), 500
-            return jsonify({'success': True, 'character': GUESSES[existing_char_id]['guess']})
-
-    # Generate new IDs
-    max_id = max(list(QUESTIONS.keys()) + list(GUESSES.keys()))
-    new_q_id = max_id + 1
-    new_char_id = existing_char_id if existing_char_id is not None else max_id + 2
-
-    # Build new question node: new character on its answer branch, old wrong guess on the other
-    if new_char_answer == 'yes':
-        new_question = {'id': new_q_id, 'question': question_text, 'yes': new_char_id, 'no': wrong_guess_id}
-    else:
-        new_question = {'id': new_q_id, 'question': question_text, 'yes': wrong_guess_id, 'no': new_char_id}
-
-    QUESTIONS[new_q_id] = new_question
-    if existing_char_id is None:
-        GUESSES[new_char_id] = {'id': new_char_id, 'guess': character, 'emoji': emoji}
-    parent_q[parent_dir] = new_q_id
+    def edit_tree(questions, guesses):
+        return learn_branch(questions, guesses, parent_id, parent_dir, wrong_guess_id,
+                            character, emoji, question_text, new_char_answer)
 
     try:
-        save_data()
-    except Exception:
-        # Rollback in-memory state
-        del QUESTIONS[new_q_id]
-        if existing_char_id is None:
-            del GUESSES[new_char_id]
-        parent_q[parent_dir] = wrong_guess_id
-        return jsonify({'error': 'Erro ao salvar aprendizado.'}), 500
+        if GRAPH is not None:
+            learned = GRAPH.learn(parent_id, parent_dir, wrong_guess_id, edit_tree)
+        else:
+            questions = {node_id: node.copy() for node_id, node in QUESTIONS.items()}
+            guesses = GUESSES.copy()
+            target, learned = edit_tree(questions, guesses)
+            if target != wrong_guess_id:
+                try:
+                    save_data(questions, guesses)
+                except OSError:
+                    return jsonify({'error': 'Erro ao salvar aprendizado.'}), 500
+                QUESTIONS, GUESSES = questions, guesses
+    except BranchChanged:
+        if GRAPH is not None:
+            return jsonify({'error': 'O ramo mudou. Reinicie a partida.'}), 409
+        return jsonify({'error': 'Não foi possível localizar o nó pai.'}), 400
+    return jsonify({'success': True, 'character': learned})
 
-    return jsonify({'success': True, 'character': GUESSES[new_char_id]['guess']})
+
+def learn_branch(questions, guesses, parent_id, parent_dir, wrong_guess_id,
+                 character, emoji, question_text, new_char_answer):
+    parent = questions.get(parent_id)
+    if parent is None or parent.get(parent_dir) != wrong_guess_id or wrong_guess_id not in guesses:
+        raise BranchChanged()
+
+    character_id = find_guess_id_by_name(guesses, character)
+    if character_id is not None:
+        target_id = find_existing_disambiguator(questions, wrong_guess_id, character_id, question_text)
+        if target_id == parent_id:
+            return wrong_guess_id, guesses[character_id]['guess']
+        if target_id is not None:
+            parent[parent_dir] = target_id
+            return target_id, guesses[character_id]['guess']
+
+    target_id = max(max(questions), max(guesses)) + 1
+    if character_id is None:
+        character_id = target_id + 1
+        guesses[character_id] = {'id': character_id, 'guess': character, 'emoji': emoji}
+
+    other_answer = 'no' if new_char_answer == 'yes' else 'yes'
+    questions[target_id] = {'id': target_id, 'question': question_text,
+                            new_char_answer: character_id, other_answer: wrong_guess_id}
+    parent[parent_dir] = target_id
+    return target_id, guesses[character_id]['guess']
 
 
 @app.route('/eth_balance', methods=['POST'])
